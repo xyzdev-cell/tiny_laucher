@@ -121,3 +121,26 @@ cmake --build build\cmake --config Release
 自动验证包括参数边界及 5000 组生成测试、命令行长度溢出、实际子进程的 Unicode 与空参数转发、工作目录、IFEO 路径剥离、条件参数、等待和退出码，以及六种失败路径。错误对话框由测试自动关闭。
 
 注册表测试仅使用随机的 `HKCU\SOFTWARE\TinyForwardTests\<guid>` 并在结束后清理，验证备份恢复、重复操作、外部冲突、部分操作状态、子键保留及多种数据类型。**构建和自动测试不会启用或修改系统记事本替换。** 目前未提供启动耗时基准，不承诺未经测量的速度。
+
+## GitHub 自动打包
+
+[Build and package](https://github.com/xyzdev-cell/tiny_laucher/actions/workflows/build.yml) 在推送 `main`、提交 PR 或手动运行时，自动构建 Windows x64 EXE、运行测试并上传下载包。在工作流运行页面的 **Artifacts** 中下载 `tiny-forward-windows-x64`，保留 30 天。
+
+推送 `v` 开头的版本标签，会在构建测试成功后自动创建 [GitHub Release](https://github.com/xyzdev-cell/tiny_laucher/releases)，附带 ZIP 和 SHA256 校验文件。例如：
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+无需配置额外 Secret，发布使用 GitHub 自动提供的 `GITHUB_TOKEN`。普通构建只有仓库读取权限，标签发布任务有 Release 写入权限。
+
+ZIP 内含 `dist\tiny-forward.exe`、`scripts\` 管理脚本及 README。完整解压后，在解压目录运行文档中的安装命令即可；脚本的默认 EXE 路径保持有效。
+
+本地构建后也可以生成同样结构的包：
+
+```powershell
+.\package.ps1 -Version v0.1.0
+```
+
+输出为 `dist\tiny-forward-v0.1.0-windows-x64.zip` 和同名 `.zip.sha256`。标签决定发布包名称；EXE 帮助中的版本号目前仍由源码维护。
