@@ -3,13 +3,17 @@ name: Build and package
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['v*', '[0-9]*']
   pull_request:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -42,7 +46,7 @@ jobs:
           $version = if ($env:GITHUB_REF_TYPE -eq 'tag') {
             $env:GITHUB_REF_NAME
           } else {
-            'dev-' + $env:GITHUB_SHA.Substring(0, 7)
+            'latest'
           }
           .\package.ps1 -Version $version
 
@@ -60,7 +64,7 @@ jobs:
   release:
     name: Publish release
     needs: build
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -72,7 +76,7 @@ jobs:
           name: tiny-forward-windows-x64
           path: package
 
-      - name: Publish tagged release
+      - name: Publish persistent release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -81,6 +85,28 @@ jobs:
         run: |
           $assets = @(Get-ChildItem -LiteralPath package -File | ForEach-Object FullName)
           if ($assets.Count -ne 2) { throw 'Expected a ZIP package and its SHA256 file.' }
+          if ($env:GITHUB_REF_TYPE -eq 'branch') {
+            $env:RELEASE_TAG = 'continuous'
+            # Keep the source tag aligned with the binary currently offered.
+            gh api "repos/$env:GH_REPO/git/ref/tags/continuous" --silent 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              gh api --method PATCH "repos/$env:GH_REPO/git/refs/tags/continuous" -f "sha=$env:GITHUB_SHA" -F force=true --silent
+            } else {
+              gh api --method POST "repos/$env:GH_REPO/git/refs" -f ref=refs/tags/continuous -f "sha=$env:GITHUB_SHA" --silent
+            }
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot update continuous source tag.' }
+            $notes = "Latest successful main build. Commit: $env:GITHUB_SHA. Assets are replaced after each successful build and do not have Actions artifact expiry."
+            gh release view continuous --json tagName 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              gh release edit continuous --title 'Latest build' --notes $notes --prerelease
+            } else {
+              gh release create continuous --verify-tag --title 'Latest build' --notes $notes --prerelease
+            }
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot create or update continuous release.' }
+            gh release upload continuous @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Continuous asset upload failed.' }
+            exit 0
+          }
           gh release view $env:RELEASE_TAG --json tagName 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:RELEASE_TAG @assets --clobber
